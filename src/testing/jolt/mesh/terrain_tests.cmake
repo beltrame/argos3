@@ -194,3 +194,41 @@ if(ARGOS_JOLT_SUBT_MESH)
     add_spot_terrain_test(subt_replay_${YAW_TENTHS})
   endforeach()
 endif()
+
+# Bunker body (AgileX datasheet: 90 mm ground clearance, climbs 170 mm, tracks
+# with rounded ends). The old box body climbed 0.05 m and, turned between two
+# 0.112 m rails 0.9 m apart (the SubT track at (3, -40)), jammed its corners
+# into both and was ejected at 2-2.7 m/s (2026-11-20, two rollovers).
+function(add_bunker_terrain_test name)
+  add_test(NAME jolt_mesh_bunker_${name}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    COMMAND ${CMAKE_BINARY_DIR}/core/argos3 -zc bunker_${name}.argos)
+  set_tests_properties(jolt_mesh_bunker_${name} PROPERTIES
+    ENVIRONMENT "ARGOS_PLUGIN_PATH=${ARGOS_PLUGIN_PATH}")
+endfunction()
+set(TERRAIN_LENGTH 10)
+set(TERRAIN_OBSTACLES "")
+set(TERRAIN_COMMANDS "")
+set(TERRAIN_COMMAND_SEQUENCE "")
+set(TERRAIN_MIN_TRAVEL 2.5)
+set(TERRAIN_SPEED 30)
+set(TERRAIN_CASE step10)
+set(TERRAIN_POSITION "0,0,0")
+set(TERRAIN_ORIENTATION "0,0,0")
+set(TERRAIN_CHECKS "step_check=\"true\" maximum_up_speed=\"0.5001\" maximum_tilt=\"30.1\" expect_z=\"0.10\" position_tolerance=\"0.02\"")
+configure_file(bunker_terrain.argos.in bunker_step10.argos)
+add_bunker_terrain_test(step10)
+# Between two rails, turned on the spot through 90 degrees (past the 7.2 at
+# which a 1.023 x 0.778 m box spans the gap: a Bunker's tracks ride onto the
+# rails), then driven 0.6 m across one: it must get there, without a launch.
+set(TERRAIN_LENGTH 8)
+set(TERRAIN_MIN_TRAVEL 0.4)
+set(TERRAIN_SPEED 0)
+set(TERRAIN_POSITION "-2.1,0,0")
+set(TERRAIN_OBSTACLES "<box id=\"rail_n\" size=\"5.8,0.1,0.112\" movable=\"false\"><body position=\"-2.1,0.5,0\" orientation=\"0,0,0\" /></box><box id=\"rail_s\" size=\"5.8,0.1,0.112\" movable=\"false\"><body position=\"-2.1,-0.5,0\" orientation=\"0,0,0\" /></box>")
+set(TERRAIN_COMMAND_SEQUENCE "<command tick=\"1\" left=\"-10\" right=\"10\" /><command tick=\"50\" left=\"30\" right=\"30\" /><command tick=\"70\" left=\"0\" right=\"0\" />")
+set(TERRAIN_CHECKS "maximum_up_speed=\"0.5001\" maximum_tilt=\"30.1\"")
+configure_file(bunker_terrain.argos.in bunker_rails.argos)
+add_bunker_terrain_test(rails)
+set(TERRAIN_OBSTACLES "")
+set(TERRAIN_COMMAND_SEQUENCE "")
