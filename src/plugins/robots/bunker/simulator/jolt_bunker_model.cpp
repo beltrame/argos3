@@ -171,6 +171,10 @@ namespace argos {
          JoltLayers::MOVING);
       cSettings.mFriction = BUNKER_TRACK_FRICTION;
       cSettings.mEnhancedInternalEdgeRemoval = true;
+      /* Each track's contacts stay its own (Jolt would merge contacts of
+       * the two track hulls that share a normal into one manifold, which
+       * can carry only one belt speed). */
+      cSettings.mUseManifoldReduction = false;
       cSettings.mLinearDamping = 0.0f;
       cSettings.mAngularDamping = 0.0f;
       cSettings.mMotionQuality = JPH::EMotionQuality::LinearCast;
@@ -303,13 +307,19 @@ namespace argos {
       if(c_contact_points.empty()) return {};
       const JPH::Quat cRotation = c_body.GetRotation();
       const JPH::Quat cInverse = cRotation.Conjugated();
-      /* Only contacts on a track hull drive (the chassis is passive). */
+      /* Only contacts on a track hull drive (the chassis is passive), each
+       * at its own track's belt speed: a belt moves along itself, never
+       * sideways, and in a turn the two belts run at different speeds. */
+      int nTrack = -1;
       for(const JPH::Vec3& cPoint : c_contact_points) {
          const JPH::Vec3 cLocal = cInverse * JPH::Vec3(
             c_contact_offset + cPoint - c_body.GetCenterOfMassPosition());
          if(std::abs(cLocal.GetY()) < m_fTrackInner) return {};
          /* Above the idler axis the hull is chassis side, not belt. */
          if(cLocal.GetZ() + COM_HEIGHT > FRONT_IDLER.Z) return {};
+         const int nSide = cLocal.GetY() > 0.0f ? 0 : 1;
+         if(nTrack >= 0 && nSide != nTrack) return {};
+         nTrack = nSide;
       }
       /* The belt runs round the hull: at a contact whose outward normal is
        * n (in the side plane) it moves along y x n. */
@@ -318,9 +328,8 @@ namespace argos {
       if(cOut.LengthSq() < 0.25f) return {};
       cOut = cOut.Normalized();
       const JPH::Vec3 cBelt(cOut.GetZ(), 0.0f, -cOut.GetX());
-      auto sVelocity = CJoltGroundRobotModel::GetContactSurfaceVelocity(
-         c_body, cRotation * JPH::Vec3::sAxisZ(), c_contact_offset, c_contact_points);
-      sVelocity.Linear = cRotation * (cBelt * DriveLinearVelocity());
+      SContactSurfaceVelocity sVelocity;
+      sVelocity.Linear = cRotation * (cBelt * m_fTrackVelocity[nTrack]);
       return sVelocity;
    }
 
