@@ -43,7 +43,20 @@ served by Jolt's narrow-phase query, so ray-based sensors work.
 
 - **box**, **cylinder**: static or dynamic bodies (`movable`, `mass`
   attributes), shapes shared through `CJoltShapeManager`.
-- **Bunker, Bunker Mini, Scout Mini, Spot**: dynamic single-body approximations
+- **Bunker**: a body on Jolt's vehicle constraint (sprung wheel contacts). The
+  rigid hull is the track outline of the AgileX "major dimensions" drawing,
+  inset by 3 cm, with the 90 mm chassis clearance; 150 kg. Per track a front
+  idler, three road wheels and the bottom run between them, the rear sprocket,
+  and contacts on the front and rear belt runs, all on springs and driven at
+  the belt speed; each belt is a speed servo limited by 650 W and, contact by
+  contact, by friction (0.75) times load (`jolt_bunker_drive.cpp`). Contacts
+  of the hull's belt region keep a contact-surface velocity for edges.
+  Known limitation: it climbs 0.10 m steps at 0.5 and 1.5 m/s and 0.17 m at
+  1.5 m/s, but stalls nose-up (about 40 degrees) on a 0.17 m step at 0.5 m/s:
+  the bottom run teeters on the edge with the centre of mass behind it, where
+  the real belt and bogie springs let the front land on the upper level.
+  Turning slips 1-3 % (less than real skid steering).
+- **Bunker Mini, Scout Mini, Spot**: dynamic single-body approximations
   with contact-driven roll and pitch. Differential commands set linear and
   angular contact-surface velocities; Jolt supplies traction bounded by friction
   and normal load. The motor does not overwrite chassis velocities or propel
