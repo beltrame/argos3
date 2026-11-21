@@ -29,17 +29,27 @@ namespace argos {
        * belt (estimate: the vehicle's mass). */
       constexpr float TRACK_MASS = 150.0f;
 
+      /* Sideways a track slides on its pads: coefficient of lateral resistance
+       * of rubber tracks on hard ground 0.65-0.66 (Wong, Theory of Ground
+       * Vehicles, as tabulated in Akin, ENAE 788X "Tracked Vehicles", UMD
+       * 2022, slide "Steering Forces"). It is the track-ground pair's own
+       * value, so it is not combined with the ground's friction. */
+      constexpr float TRACK_LATERAL_RESISTANCE = 0.65f;
+
       /* A sprung wheel that knows the friction with the ground it touches. */
       class CBunkerWheel : public JPH::Wheel {
       public:
          explicit CBunkerWheel(const JPH::WheelSettings& c_settings) : JPH::Wheel(c_settings) {}
          void UpdateFriction(JPH::uint un_index, const JPH::VehicleConstraint& c_vehicle) {
-            if(mContactBody == nullptr) { Friction = 0.0f; return; }
+            if(mContactBody == nullptr) { Friction = Lateral = 0.0f; return; }
             float fLongitudinal = BUNKER_TRACK_FRICTION, fLateral = BUNKER_TRACK_FRICTION;
             c_vehicle.GetCombineFriction()(un_index, fLongitudinal, fLateral, *mContactBody, mContactSubShapeID);
             Friction = fLongitudinal;
+            Lateral = TRACK_LATERAL_RESISTANCE;
          }
+         /* Along the track (combined with the ground's friction) and across it. */
          float Friction = 0.0f;
+         float Lateral = 0.0f;
       };
 
       /* Two belts, each a velocity servo on the commanded belt speed whose
@@ -98,7 +108,7 @@ namespace argos {
             }
             for(JPH::Wheel* pcW : vecWheels) {
                if(!pcW->HasContact()) continue;
-               const float fMax = static_cast<CBunkerWheel*>(pcW)->Friction * pcW->GetSuspensionLambda();
+               const float fMax = static_cast<CBunkerWheel*>(pcW)->Lateral * pcW->GetSuspensionLambda();
                bImpulse |= pcW->SolveLateralConstraintPart(mConstraint, -fMax, fMax);
             }
             return bImpulse;

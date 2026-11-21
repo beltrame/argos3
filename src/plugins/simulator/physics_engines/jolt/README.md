@@ -55,7 +55,14 @@ served by Jolt's narrow-phase query, so ray-based sensors work.
   1.5 m/s, but stalls nose-up (about 40 degrees) on a 0.17 m step at 0.5 m/s:
   the bottom run teeters on the edge with the centre of mass behind it, where
   the real belt and bogie springs let the front land on the upper level.
-  Turning slips 1-3 % (less than real skid steering).
+  Turning slips 1-2 % (less than real skid steering). Sideways, every track
+  contact resists with the coefficient of lateral resistance of rubber tracks
+  on hard ground (0.65; Wong), not with its grip along the track: with full
+  grip sideways the track could not slide off a rail head it stood beside, and
+  the robot could not turn on the spot there. A track end pressed against a
+  0.09-0.11 m bar sideways still blocks a turn (the track side is vertical).
+  Pushed head-on into a vertical wall the front belt climbs it and can roll
+  the robot over backward (as the old box body does).
 - **Bunker Mini, Scout Mini, Spot**: dynamic single-body approximations
   with contact-driven roll and pitch. Differential commands set linear and
   angular contact-surface velocities; Jolt supplies traction bounded by friction
