@@ -70,7 +70,9 @@ target_link_libraries(argos3plugin_${ARGOS_BUILD_FOR}_jolt
     argos3core_${ARGOS_BUILD_FOR}
     argos3plugin_${ARGOS_BUILD_FOR}_entities
   PRIVATE
-    Jolt)
+    # All of Jolt, so that robot plugins may use any of it (the Bunker uses
+    # its vehicle constraint and wheel collision testers).
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,Jolt>")
 target_include_directories(argos3plugin_${ARGOS_BUILD_FOR}_jolt
   PUBLIC
     $<TARGET_PROPERTY:Jolt,INTERFACE_INCLUDE_DIRECTORIES>)
