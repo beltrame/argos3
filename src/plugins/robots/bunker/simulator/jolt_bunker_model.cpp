@@ -17,6 +17,8 @@
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include "jolt_bunker_drive.h"
 
+#include <cmath>
+
 namespace argos {
 
    /****************************************/
@@ -56,7 +58,12 @@ namespace argos {
       /* The rigid track hull stands this far above the road wheels' rest
        * contact: the sprung road wheels carry the load; the hull takes over
        * at the end of their travel. */
-      const float HULL_LIFT      = 0.030f;
+      const float HULL_INSET     = 0.030f;
+      /* The belt runs between the outer road wheels and the idler/sprocket
+       * bear on edges through small sprung contacts along the run's outward
+       * normal (estimates: radius 3 cm, travel 6 cm, same spring). */
+      const float RUN_RADIUS     = 0.030f;
+      const float RUN_TRAVEL     = 0.060f;
       /* Suspension travel of the road wheels and their spring (estimates: no
        * datasheet values; 3 Hz, 0.7 of critical damping). */
       const float SUSPENSION_TRAVEL = 0.080f;
@@ -117,13 +124,15 @@ namespace argos {
       const float fInner = fTrackY - 0.5f * fTrackW;
       JPH::StaticCompoundShapeSettings cCompound;
       /* Two rigid track hulls: the convex hull of the wheels (rounded ends),
-       * lifted by HULL_LIFT. */
+       * inset by HULL_INSET: the sprung wheels and belt runs (below) carry the
+       * outline and meet the ground and edges first. */
       for(float fSide : {-1.0f, 1.0f}) {
          JPH::Array<JPH::Vec3> cTrack;
          for(float fY : {fSide * fInner, fSide * (fInner + fTrackW)}) {
-            AddCircle(cTrack, FRONT_IDLER, fGround, fY, HULL_LIFT);
-            for(const SWheel& sW : ROAD_WHEELS) AddCircle(cTrack, sW, fGround, fY, HULL_LIFT);
-            AddCircle(cTrack, REAR_SPROCKET, fGround, fY, HULL_LIFT);
+            const float fInset = HULL_INSET;
+            AddCircle(cTrack, {FRONT_IDLER.X, FRONT_IDLER.Z, FRONT_IDLER.R - fInset}, fGround, fY, 0.0f);
+            for(const SWheel& sW : ROAD_WHEELS) AddCircle(cTrack, {sW.X, sW.Z, sW.R - fInset}, fGround, fY, 0.0f);
+            AddCircle(cTrack, {REAR_SPROCKET.X, REAR_SPROCKET.Z, REAR_SPROCKET.R - fInset}, fGround, fY, 0.0f);
          }
          cCompound.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(),
                             new JPH::ConvexHullShapeSettings(cTrack, 0.005f));
@@ -170,13 +179,17 @@ namespace argos {
          JPH::EOverrideMassProperties::CalculateInertia;
       cSettings.mMassPropertiesOverride.mMass = float(BUNKER_MASS);
       JPH::BodyID cID = CreateBody(cSettings, &sAnchor, cAnchorOffset, JPH::Quat::sIdentity());
-      /* Suspension: per track the front idler, the three road wheels and the
-       * rear sprocket, each on a spring along body down. All share the road
-       * wheels' radius (one belt speed); the idler and sprocket sit at their
-       * own lowest points, so they only bear on obstacles. */
+      /* Suspension, per track (left first): the front idler, the three road
+       * wheels and two contacts on the bottom run between them, the rear
+       * sprocket, three contacts on the front belt run and two on the rear
+       * one, each on a spring. Road wheels and bottom run cast spheres along
+       * body down, idler and sprocket rays (they hang at their place and only
+       * bear on what they ride onto), belt runs small spheres along the run's
+       * outward normal. All are driven at the belt speed. */
       JPH::VehicleConstraintSettings cVehicle;
       cVehicle.mUp = JPH::Vec3::sAxisZ();
       cVehicle.mForward = JPH::Vec3::sAxisX();
+      std::vector<float> vecCast;
       for(float fSide : {1.0f, -1.0f}) {
          auto AddWheel = [&](const SWheel& s_wheel, bool b_road) {
             JPH::WheelSettings* pcW = new JPH::WheelSettings;
@@ -205,10 +218,46 @@ namespace argos {
             pcW->mRadius = s_wheel.R;
             pcW->mWidth = fTrackW;
             cVehicle.mWheels.push_back(pcW);
+            /* Road wheels (and the belt between them) bear on edges under
+             * them: sphere casts; idler and sprocket: rays. */
+            vecCast.push_back(b_road ? s_wheel.R : 0.0f);
          };
          AddWheel(FRONT_IDLER, false);
          for(const SWheel& sW : ROAD_WHEELS) AddWheel(sW, true);
+         {
+            /* The bottom run between the road wheels. */
+            for(int i = 0; i < 2; ++i)
+               AddWheel({0.5f * (ROAD_WHEELS[i].X + ROAD_WHEELS[i + 1].X), ROAD_WHEELS[i].Z, ROAD_WHEELS[i].R}, true);
+         }
          AddWheel(REAR_SPROCKET, false);
+         /* Belt runs: from the outer road wheel to the idler (front) and to
+          * the sprocket (rear), contacts at fractions of the run. */
+         auto AddRun = [&](const SWheel& s_a, const SWheel& s_b, bool b_front, float f_frac) {
+            const float fUX = s_b.X - s_a.X, fUZ = s_b.Z - s_a.Z, fU = std::sqrt(fUX * fUX + fUZ * fUZ);
+            const float fNX = (b_front ? fUZ : -fUZ) / fU, fNZ = (b_front ? -fUX : fUX) / fU;
+            const float fPX = s_a.X + fNX * s_a.R + f_frac * (s_b.X + fNX * s_b.R - s_a.X - fNX * s_a.R);
+            const float fPZ = s_a.Z + fNZ * s_a.R + f_frac * (s_b.Z + fNZ * s_b.R - s_a.Z - fNZ * s_a.R);
+            const float fReach = RUN_RADIUS + RUN_TRAVEL;
+            const JPH::Vec3 cN(fNX, 0.0f, fNZ);
+            JPH::WheelSettings* pcW = new JPH::WheelSettings;
+            pcW->mPosition = JPH::Vec3(fPX - fNX * fReach, fSide * fTrackY, fGround + fPZ - fNZ * fReach);
+            pcW->mSuspensionDirection = cN;
+            pcW->mSteeringAxis = -cN;
+            pcW->mWheelUp = -cN;
+            pcW->mWheelForward = JPH::Vec3::sAxisX();
+            pcW->mSuspensionMinLength = 0.0f;
+            pcW->mSuspensionMaxLength = RUN_TRAVEL;
+            pcW->mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping,
+                                                         SUSPENSION_HZ, SUSPENSION_DAMPING);
+            pcW->mRadius = RUN_RADIUS;
+            pcW->mWidth = fTrackW;
+            cVehicle.mWheels.push_back(pcW);
+            vecCast.push_back(RUN_RADIUS);
+         };
+         {
+            for(float fFrac : {0.3f, 0.65f, 1.0f}) AddRun(ROAD_WHEELS[0], FRONT_IDLER, true, fFrac);
+            for(float fFrac : {0.4f, 1.0f}) AddRun(ROAD_WHEELS[2], REAR_SPROCKET, false, fFrac);
+         }
       }
       cVehicle.mController = NewBunkerDriveSettings(m_fTrackVelocity);
       JPH::PhysicsSystem& cSystem = GetJoltEngine().GetSystem();
@@ -216,8 +265,7 @@ namespace argos {
          JPH::BodyLockWrite cLock(cSystem.GetBodyLockInterface(), cID);
          m_pcVehicle = new JPH::VehicleConstraint(cLock.GetBody(), cVehicle);
       }
-      m_pcVehicle->SetVehicleCollisionTester(
-         new JPH::VehicleCollisionTesterCastCylinder(JoltLayers::MOVING));
+      m_pcVehicle->SetVehicleCollisionTester(NewBunkerCollisionTester(JoltLayers::MOVING, vecCast));
       cSystem.AddConstraint(m_pcVehicle);
       cSystem.AddStepListener(m_pcVehicle);
       UpdateEntityStatus();

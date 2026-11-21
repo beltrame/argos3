@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
 #include <Jolt/Physics/Vehicle/VehicleController.h>
+#include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
 
 #include <algorithm>
 #include <cmath>
@@ -128,6 +129,40 @@ namespace argos {
          const float* m_pfTrackVelocity;
       };
 
+   }
+
+   namespace {
+      class CBunkerCollisionTester : public JPH::VehicleCollisionTester {
+      public:
+         CBunkerCollisionTester(JPH::ObjectLayer un_layer, const std::vector<float>& vec_radius) :
+            JPH::VehicleCollisionTester(un_layer) {
+            for(float fR : vec_radius) {
+               if(fR <= 0.0f) m_vecTesters.push_back(new JPH::VehicleCollisionTesterRay(un_layer, JPH::Vec3::sAxisZ()));
+               else m_vecTesters.push_back(new JPH::VehicleCollisionTesterCastSphere(un_layer, fR, JPH::Vec3::sAxisZ()));
+            }
+         }
+         bool Collide(JPH::PhysicsSystem& c_system, const JPH::VehicleConstraint& c_vehicle, JPH::uint un_wheel,
+                      JPH::RVec3Arg c_origin, JPH::Vec3Arg c_direction, const JPH::BodyID& c_id,
+                      JPH::Body*& pc_body, JPH::SubShapeID& c_sub, JPH::RVec3& c_position,
+                      JPH::Vec3& c_normal, float& f_length) const override {
+            return m_vecTesters[un_wheel]->Collide(c_system, c_vehicle, un_wheel, c_origin, c_direction, c_id,
+                                                   pc_body, c_sub, c_position, c_normal, f_length);
+         }
+         void PredictContactProperties(JPH::PhysicsSystem& c_system, const JPH::VehicleConstraint& c_vehicle,
+                                       JPH::uint un_wheel, JPH::RVec3Arg c_origin, JPH::Vec3Arg c_direction,
+                                       const JPH::BodyID& c_id, JPH::Body*& pc_body, JPH::SubShapeID& c_sub,
+                                       JPH::RVec3& c_position, JPH::Vec3& c_normal, float& f_length) const override {
+            m_vecTesters[un_wheel]->PredictContactProperties(c_system, c_vehicle, un_wheel, c_origin, c_direction,
+                                                             c_id, pc_body, c_sub, c_position, c_normal, f_length);
+         }
+      private:
+         std::vector<JPH::Ref<JPH::VehicleCollisionTester>> m_vecTesters;
+      };
+   }
+
+   JPH::VehicleCollisionTester* NewBunkerCollisionTester(unsigned short un_layer,
+                                                         const std::vector<float>& vec_radius) {
+      return new CBunkerCollisionTester(JPH::ObjectLayer(un_layer), vec_radius);
    }
 
    JPH::VehicleControllerSettings* NewBunkerDriveSettings(const float* pf_track_velocity) {
