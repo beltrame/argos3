@@ -43,7 +43,36 @@ served by Jolt's narrow-phase query, so ray-based sensors work.
 
 - **box**, **cylinder**: static or dynamic bodies (`movable`, `mass`
   attributes), shapes shared through `CJoltShapeManager`.
-- **Bunker, Bunker Mini, Scout Mini, Spot**: dynamic single-body approximations
+- **Bunker**: a body on Jolt's vehicle constraint (sprung wheel contacts). The
+  rigid hull is the track outline of the AgileX "major dimensions" drawing,
+  inset by 3 cm, with the 90 mm chassis clearance; 150 kg. Per track a front
+  idler, three road wheels and the bottom run between them, the rear sprocket,
+  and contacts on the front and rear belt runs, all on springs and driven at
+  the belt speed; each belt is a speed servo limited by 650 W and, contact by
+  contact, by friction (0.75) times load (`jolt_bunker_drive.cpp`). Contacts
+  of the hull's belt region move with their own track's belt (along the belt,
+  never sideways; each track keeps its own contact manifolds, since Jolt's
+  manifold reduction would merge the two tracks' contacts into one that can
+  carry only one speed). Known limitation: it climbs 0.10 m steps at 0.5 and
+  1.5 m/s and 0.17 m at 1.5 m/s, but stalls nose-up (about 40 degrees) on a
+  0.17 m step at 0.5 m/s: the bottom run teeters on the edge with the centre
+  of mass behind it, where the real belt and bogie springs let the front land
+  on the upper level.
+  Turning slips 1-2 % (less than real skid steering). Sideways, every track
+  contact resists with the coefficient of lateral resistance of rubber tracks
+  on hard ground (0.65; Wong), not with its grip along the track: with full
+  grip sideways the track could not slide off a rail head it stood beside, and
+  the robot could not turn on the spot there.
+  Standing astride a rail (SubT finals: head 7 cm above the bed, 11 cm above
+  the floor, sides 77-87 degrees) it cannot spin on the spot further than
+  about 30 degrees from the rail: the head then lies under the diagonally
+  opposite track-end corners, where the drawing's belt is lower than the head
+  (approach run 42 degrees, departure run 19 degrees), and a belt side cannot
+  climb a near-vertical face. This is the real robot's geometry, not a model
+  defect; it drives straight over the rail at that angle forward or back.
+  Pushed head-on into a vertical wall the front belt climbs it and can roll
+  the robot over backward (as the old box body does).
+- **Bunker Mini, Scout Mini, Spot**: dynamic single-body approximations
   with contact-driven roll and pitch. Differential commands set linear and
   angular contact-surface velocities; Jolt supplies traction bounded by friction
   and normal load. The motor does not overwrite chassis velocities or propel

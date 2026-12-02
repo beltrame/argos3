@@ -159,7 +159,19 @@ namespace argos {
 
    void CJoltDroneModel::UpdatePhysics() {
       ReadBodyState();
+      if(!m_cFlightSystemEntity.IsArmed()) {
+         /* motors off: no thrust and no torque, gravity and contacts only;
+          * keep the controller at rest so arming starts from a clean state */
+         m_cAngularVelocityCumulativeError.Set(0.0, 0.0, 0.0);
+         m_fAltitudeCumulativeError = 0.0;
+         m_cOrientationTargetPrev = m_cOrientation;
+         m_fTargetPositionZPrev = m_cInputPosition.GetZ();
+         return;
+      }
       Real fGravity = 9.81;
+      const Real fXYVelocityMax = m_cFlightSystemEntity.GetMaxXYVelocity();
+      const CRange<Real> cTiltLimit(-m_cFlightSystemEntity.GetMaxTilt(),
+                                    m_cFlightSystemEntity.GetMaxTilt());
       Real fClockTick = GetJoltEngine().GetPhysicsClockTick();
       /* update the position (XY) and altitude (Z) controller */
       CVector3 cPositionError(m_cInputPosition - m_cPosition);
@@ -170,10 +182,10 @@ namespace argos {
       Real fAzimuth = std::atan2(std::abs(cPositionError.GetY()),
                                  std::abs(cPositionError.GetX()));
       /* calculate velocity limits */
-      CRange<Real> cVelocityLimitX(-XY_VEL_MAX * std::cos(fAzimuth),
-                                   XY_VEL_MAX * std::cos(fAzimuth));
-      CRange<Real> cVelocityLimitY(-XY_VEL_MAX * std::sin(fAzimuth),
-                                   XY_VEL_MAX * std::sin(fAzimuth));
+      CRange<Real> cVelocityLimitX(-fXYVelocityMax * std::cos(fAzimuth),
+                                   fXYVelocityMax * std::cos(fAzimuth));
+      CRange<Real> cVelocityLimitY(-fXYVelocityMax * std::sin(fAzimuth),
+                                   fXYVelocityMax * std::sin(fAzimuth));
       CRange<Real> cVelocityLimitZ(-Z_VEL_MAX, Z_VEL_MAX);
       /* calculate desired XYZ velocities */
       Real fTargetTransVelX = cPositionError.GetX() * XY_POS_KP;
@@ -203,8 +215,8 @@ namespace argos {
       Real fDesiredPitchAngle = std::cos(m_cOrientation.GetY()) * std::cos(m_cOrientation.GetX()) *
          cTargetTransAcc.GetX() / fGravity;
       Real fDesiredYawAngle = m_fInputYawAngle;
-      ROLL_PITCH_LIMIT.TruncValue(fDesiredRollAngle);
-      ROLL_PITCH_LIMIT.TruncValue(fDesiredPitchAngle);
+      cTiltLimit.TruncValue(fDesiredRollAngle);
+      cTiltLimit.TruncValue(fDesiredPitchAngle);
       CVector3 cOrientationTarget(fDesiredRollAngle, fDesiredPitchAngle, fDesiredYawAngle);
       /* output of the altitude controller */
       Real fAltitudeControlSignal = MASS * fGravity +
@@ -221,12 +233,12 @@ namespace argos {
        * - the yaw read from the Jolt body wraps at +/- pi (pointmass3d
        *   integrates an unwrapped yaw state), so the yaw error must be
        *   normalized or a wrap crossing looks like a full-turn error;
-       * - pointmass3d's angular-velocity target differentiates the
-       *   commanded attitude, which spikes when the position
-       *   controller moves its output between sub-steps; its half-step
-       *   integration absorbs the kicks, an exact integrator turns
-       *   them into a sustained attitude limit cycle; the feedforward
-       *   is therefore clamped to a physical slew rate */
+       * - roll/pitch derivative feedback uses measured angular velocity,
+       *   not differentiated target attitude. Sample-and-hold position
+       *   commands produce large positive derivative kicks and small
+       *   negative derivatives between commands. Clamping just the kicks
+       *   creates a DC attitude bias and ~Kd/Kp seconds of tracking lag.
+       *   Yaw retains its bounded target-rate feedforward. */
       CVector3 cOrientationError(cOrientationTarget - m_cOrientation);
       cOrientationError.SetZ(
          NormalizedDifference(CRadians(cOrientationTarget.GetZ()),
@@ -243,13 +255,9 @@ namespace argos {
       CVector3 cAngularVelocityTarget =
          (cOrientationTarget - m_cOrientationTargetPrev) / fClockTick;
       m_cOrientationTargetPrev = cOrientationTarget;
-      Real fRateX = cAngularVelocityTarget.GetX();
-      Real fRateY = cAngularVelocityTarget.GetY();
       Real fRateZ = cAngularVelocityTarget.GetZ();
-      ANGULAR_RATE_LIMIT.TruncValue(fRateX);
-      ANGULAR_RATE_LIMIT.TruncValue(fRateY);
       ANGULAR_RATE_LIMIT.TruncValue(fRateZ);
-      cAngularVelocityTarget.Set(fRateX, fRateY, fRateZ);
+      cAngularVelocityTarget.Set(0.0, 0.0, fRateZ);
       CVector3 cAngularVelocityError(cAngularVelocityTarget - m_cAngularVelocity);
       m_cAngularVelocityCumulativeError += cAngularVelocityError * fClockTick;
       Real fAttitudeControlSignalX = INERTIA.GetX() *
@@ -354,8 +362,6 @@ namespace argos {
    const CRange<Real> CJoltDroneModel::YAW_ERROR_LIMIT = CRange<Real>(-0.3, 0.3);
    const CRange<Real> CJoltDroneModel::ANGULAR_RATE_LIMIT = CRange<Real>(-3.0, 3.0);
    const CRange<Real> CJoltDroneModel::THRUST_LIMIT = CRange<Real>(-15, 15);
-   const CRange<Real> CJoltDroneModel::ROLL_PITCH_LIMIT = CRange<Real>(-0.5, 0.5);
-   const Real CJoltDroneModel::XY_VEL_MAX = 1;
    const Real CJoltDroneModel::Z_VEL_MAX = 0.05;
    const Real CJoltDroneModel::XY_POS_KP = 1;
    const Real CJoltDroneModel::XY_VEL_KP = 3;
@@ -371,9 +377,9 @@ namespace argos {
     * exact rigid-body integration those bandwidths collide and the
     * drone circles in a +/- 60 deg coning limit cycle; wn ~7 rad/s
     * with damping ratio ~0.7 restores the cascade separation */
-   const Real CJoltDroneModel::ROLL_PITCH_KP = 12;
+   const Real CJoltDroneModel::ROLL_PITCH_KP = 50;
    const Real CJoltDroneModel::ROLL_PITCH_KI = 0;
-   const Real CJoltDroneModel::ROLL_PITCH_KD = 6;
+   const Real CJoltDroneModel::ROLL_PITCH_KD = 10;
    const Real CJoltDroneModel::ROOT_TWO = std::sqrt(2.0);
 
    /****************************************/

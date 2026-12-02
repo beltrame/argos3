@@ -46,6 +46,10 @@ namespace argos {
          m_fAngularVelocity = float(f_angular);
       }
 
+      float DriveLinearVelocity() const {
+         return m_fLinearVelocity;
+      }
+
    private:
       float m_fLinearVelocity = 0.0f;
       float m_fAngularVelocity = 0.0f;

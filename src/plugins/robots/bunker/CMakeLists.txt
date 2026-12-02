@@ -30,7 +30,11 @@ if(ARGOS_BUILD_FOR_SIMULATOR)
     set(ARGOS3_SOURCES_PLUGINS_ROBOTS_BUNKER
       ${ARGOS3_SOURCES_PLUGINS_ROBOTS_BUNKER}
       simulator/jolt_bunker_model.h
-      simulator/jolt_bunker_model.cpp)
+      simulator/jolt_bunker_model.cpp
+      simulator/jolt_bunker_drive.h
+      simulator/jolt_bunker_drive.cpp)
+    # It derives from Jolt classes, and Jolt is built without RTTI.
+    set_source_files_properties(simulator/jolt_bunker_drive.cpp PROPERTIES COMPILE_OPTIONS -fno-rtti)
   endif()
 endif(ARGOS_BUILD_FOR_SIMULATOR)
 
@@ -49,6 +53,12 @@ if(ARGOS_BUILD_FOR_SIMULATOR)
   if(TARGET argos3plugin_${ARGOS_BUILD_FOR}_jolt)
     target_link_libraries(argos3plugin_${ARGOS_BUILD_FOR}_bunker
       argos3plugin_${ARGOS_BUILD_FOR}_jolt)
+    # Jolt's class layouts and inline maths depend on its configuration:
+    # compile with the definitions and options the Jolt engine plugin uses.
+    target_compile_definitions(argos3plugin_${ARGOS_BUILD_FOR}_bunker PRIVATE
+      $<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_DEFINITIONS>)
+    target_compile_options(argos3plugin_${ARGOS_BUILD_FOR}_bunker PRIVATE
+      $<TARGET_PROPERTY:Jolt,INTERFACE_COMPILE_OPTIONS>)
   endif()
 endif(ARGOS_BUILD_FOR_SIMULATOR)
 
